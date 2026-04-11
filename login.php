@@ -1,23 +1,58 @@
 <?php
 session_start();
+require_once 'db_connect.php';
+
+// Initialize session data
+initializeSession();
 
 // Redirect if already logged in
-if (isset($_SESSION['user_id'])) {
+if (isset($_SESSION['user_id']) && isset($_SESSION['logged_in'])) {
     header("Location: dashboard.php");
     exit();
 }
 
-// Simple login - ALWAYS SUCCESS
+
+
+$error = '';
+$demo_notice = '';
+
+// Show demo credentials notice if requested
+if (isset($_GET['demo'])) {
+    $demo_notice = "Demo credentials:<br>
+    <strong>Driver:</strong> mike@example.com / password123<br>
+    <strong>Passenger:</strong> wanjiku@example.com / password123";
+}
+
+// Handle login form submission
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login'])) {
-    $_SESSION['user_id'] = 1;
-    $_SESSION['user_name'] = 'Wanjiku';
-    $_SESSION['user_email'] = 'wanjiku@example.com';
+    $email = trim($_POST['email'] ?? '');
+    $password = $_POST['password'] ?? '';
     
-    header("Location: dashboard.php");
-    exit();
+    // Basic validation
+    if (empty($email) || empty($password)) {
+        $error = "Please enter both email and password.";
+    } else {
+        // Find user by email
+        $user = findUserByEmail($email);
+        
+        if ($user && password_verify($password, $user['password'])) {
+            // Login successful - set session variables
+            $_SESSION['user_id'] = $user['id'];
+            $_SESSION['user_name'] = $user['name'];
+            $_SESSION['user_email'] = $user['email'];
+            $_SESSION['user_role'] = $user['role'];
+            $_SESSION['logged_in'] = true;
+            $_SESSION['login_time'] = time();
+            
+            // Redirect to dashboard
+            header("Location: dashboard.php");
+            exit();
+        } else {
+            $error = "Invalid email or password. Please try again.";
+        }
+    }
 }
 ?>
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -27,90 +62,132 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login'])) {
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
-        :root { --primary: #1a2a6c; --secondary: #b21f1f; --accent: #fdbb2d; }
-        body { background: linear-gradient(135deg, #1a2a6c, #b21f1f, #fdbb2d); background-size: 400% 400%; animation: gradient 15s ease infinite; color: white; min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 2rem; }
-        @keyframes gradient { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
-        .container { display: flex; max-width: 1000px; width: 100%; background: rgba(255, 255, 255, 0.1); backdrop-filter: blur(10px); border-radius: 20px; overflow: hidden; box-shadow: 0 15px 35px rgba(0, 0, 0, 0.3); }
-        .left-panel { flex: 1; padding: 3rem; display: flex; flex-direction: column; justify-content: center; background: rgba(0, 0, 0, 0.2); }
-        .logo { display: flex; align-items: center; gap: 15px; margin-bottom: 2rem; }
-        .logo i { font-size: 2.5rem; color: var(--accent); }
-        .logo h1 { font-size: 2rem; background: linear-gradient(to right, #ffcc00, #ff9900); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-        .left-panel h2 { font-size: 2.2rem; margin-bottom: 1.5rem; }
-        .left-panel p { line-height: 1.6; margin-bottom: 2rem; opacity: 0.9; }
-        .features { margin-top: 1.5rem; }
-        .feature { display: flex; align-items: center; gap: 10px; margin-bottom: 1rem; }
-        .feature i { color: var(--accent); }
-        .form-container { flex: 1; padding: 3rem; background: rgba(255, 255, 255, 0.95); color: #333; }
-        .form-container h2 { text-align: center; margin-bottom: 2rem; color: var(--primary); font-size: 2rem; }
-        .form-group { margin-bottom: 1.5rem; position: relative; }
-        .form-group i { position: absolute; left: 15px; top: 50%; transform: translateY(-50%); color: #777; }
-        input { width: 100%; padding: 15px 15px 15px 45px; border: 2px solid #e1e1e1; border-radius: 10px; font-size: 1rem; transition: all 0.3s ease; }
-        input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(26, 42, 108, 0.2); outline: none; }
-        .remember-forgot { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; font-size: 0.9rem; }
-        .remember-me { display: flex; align-items: center; gap: 5px; }
-        .remember-me input { width: auto; }
-        .forgot-password { color: var(--primary); text-decoration: none; }
-        .forgot-password:hover { text-decoration: underline; }
-        button { width: 100%; padding: 15px; background: linear-gradient(45deg, var(--primary), var(--secondary)); color: white; border: none; border-radius: 10px; font-size: 1.1rem; font-weight: 600; cursor: pointer; transition: all 0.3s ease; margin-bottom: 1.5rem; }
-        button:hover { transform: translateY(-3px); box-shadow: 0 7px 15px rgba(0, 0, 0, 0.2); }
-        .register-link { text-align: center; margin-top: 1.5rem; color: #555; }
-        .register-link a { color: var(--primary); text-decoration: none; font-weight: 600; }
+        :root { --primary: #1a2a6c; --secondary: #b21f1f; --accent: #fdbb2d; --light: #f8f9fa; --dark: #343a40; }
+        body { background: linear-gradient(135deg, var(--primary), var(--secondary)); min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 1rem; }
+        .container { width: 100%; max-width: 400px; }
+        .logo { text-align: center; margin-bottom: 2rem; }
+        .logo a { display: inline-flex; align-items: center; gap: 10px; color: white; text-decoration: none; font-size: 1.5rem; font-weight: 700; }
+        .logo i { color: var(--accent); }
+        .login-card { background: white; border-radius: 15px; padding: 2rem; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2); }
+        .login-header { text-align: center; margin-bottom: 2rem; }
+        .login-header h1 { color: var(--primary); margin-bottom: 0.5rem; font-size: 1.8rem; }
+        .login-header p { color: #666; font-size: 0.9rem; }
+        .form-group { margin-bottom: 1.5rem; }
+        label { display: block; margin-bottom: 0.5rem; color: var(--dark); font-weight: 500; }
+        input { width: 100%; padding: 12px 15px; border: 2px solid #e1e1e1; border-radius: 8px; font-size: 1rem; transition: all 0.3s ease; }
+        input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(26, 42, 108, 0.1); outline: none; }
+        .password-input { position: relative; }
+        .password-input input { padding-right: 40px; }
+        .toggle-password { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); background: none; border: none; color: #666; cursor: pointer; }
+        .btn { width: 100%; padding: 12px; border-radius: 8px; border: none; cursor: pointer; font-weight: 600; font-size: 1rem; transition: all 0.3s ease; display: flex; align-items: center; justify-content: center; gap: 8px; }
+        .btn-primary { background: var(--primary); color: white; }
+        .btn-primary:hover { background: #152258; }
+        .message { padding: 12px 15px; border-radius: 8px; margin-bottom: 1.5rem; text-align: center; font-weight: 500; }
+        .error { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .success { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .info { background-color: #d1ecf1; color: #0c5460; border: 1px solid #bee5eb; }
+        .register-link { text-align: center; margin-top: 1.5rem; color: #666; font-size: 0.9rem; }
+        .register-link a { color: var(--primary); text-decoration: none; font-weight: 500; }
         .register-link a:hover { text-decoration: underline; }
-        @media (max-width: 768px) { .container { flex-direction: column; } .left-panel, .form-container { padding: 2rem; } .remember-forgot { flex-direction: column; gap: 10px; align-items: flex-start; } }
+        .form-footer { border-top: 1px solid #eee; padding-top: 1.5rem; margin-top: 1.5rem; }
+        .extra-links { display: flex; justify-content: space-between; margin-top: 1rem; }
+        .extra-links a { color: #666; text-decoration: none; font-size: 0.9rem; }
+        .extra-links a:hover { color: var(--primary); }
     </style>
 </head>
 <body>
     <div class="container">
-        <div class="left-panel">
-            <div class="logo">
+        <div class="logo">
+            <a href="index.php">
                 <i class="fas fa-car"></i>
-                <h1>Carpool Connect</h1>
-            </div>
-            <h2>Welcome Back!</h2>
-            <p>Sign in to your account to continue sharing rides, managing your trips, and connecting with fellow commuters.</p>
-            
-            <div class="features">
-                <div class="feature"><i class="fas fa-route"></i><span>Manage your ride schedules</span></div>
-                <div class="feature"><i class="fas fa-users"></i><span>Connect with other commuters</span></div>
-                <div class="feature"><i class="fas fa-wallet"></i><span>Track your savings</span></div>
-                <div class="feature"><i class="fas fa-star"></i><span>Rate your carpool experiences</span></div>
-            </div>
+                <span>Carpool Connect</span>
+            </a>
         </div>
         
-        <div class="form-container">
-            <h2>Sign In</h2>
-            
-            <p style="text-align: center; color: #666; margin-bottom: 1rem;">
-                <strong>Demo Account:</strong><br>
-                Click "Sign In" to continue
-            </p>
-            
-            <form method="POST" action="">
-                <div class="form-group">
-                    <i class="fas fa-envelope"></i>
-                    <input type="email" name="email" placeholder="Email Address" value="wanjiku@example.com" required readonly>
-                </div>
-                
-                <div class="form-group">
-                    <i class="fas fa-lock"></i>
-                    <input type="password" name="password" placeholder="Password" value="password" required readonly>
-                </div>
-                
-                <div class="remember-forgot">
-                    <div class="remember-me">
-                        <input type="checkbox" id="remember" name="remember" checked>
-                        <label for="remember">Remember me</label>
-                    </div>
-                    <a href="#" class="forgot-password">Forgot Password?</a>
-                </div>
-                
-                <button type="submit" name="login">Sign In</button>
-            </form>
-            
-            <div class="register-link">
-                Don't have an account? <a href="register.php">Create Account</a>
+        <div class="login-card">
+            <div class="login-header">
+                <h1>Welcome Back</h1>
+                <p>Sign in to your Carpool Connect account</p>
             </div>
+            
+            <?php if ($demo_notice): ?>
+                <div class="message info"><i class="fas fa-info-circle"></i> <?php echo $demo_notice; ?></div>
+            <?php endif; ?>
+            
+            <?php if ($error): ?>
+                <div class="message error"><i class="fas fa-exclamation-circle"></i> <?php echo $error; ?></div>
+            <?php endif; ?>
+            
+            <form method="POST" id="loginForm">
+                <div class="form-group">
+                    <label for="email">Email Address</label>
+                    <input type="email" id="email" name="email" placeholder="Enter your email" required 
+                           value="<?php echo htmlspecialchars($_POST['email'] ?? ''); ?>">
+                </div>
+                
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <div class="password-input">
+                        <input type="password" id="password" name="password" placeholder="Enter your password" required>
+                        <button type="button" class="toggle-password" data-target="password">
+                            <i class="fas fa-eye"></i>
+                        </button>
+                    </div>
+                </div>
+                
+                <button type="submit" name="login" class="btn btn-primary">
+                    <i class="fas fa-sign-in-alt"></i> Sign In
+                </button>
+                
+                <div class="form-footer">
+                    <div class="extra-links">
+                        <a href="login.php?demo=1"><i class="fas fa-key"></i> Demo Credentials</a>
+                        <a href="#" onclick="alert('Password reset feature coming soon!')"><i class="fas fa-question-circle"></i> Forgot Password?</a>
+                    </div>
+                    
+                    <div class="register-link">
+                        Don't have an account? <a href="register.php">Sign Up</a>
+                    </div>
+                </div>
+            </form>
         </div>
     </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // Password toggle functionality
+            const toggleButtons = document.querySelectorAll('.toggle-password');
+            toggleButtons.forEach(button => {
+                button.addEventListener('click', function() {
+                    const targetId = this.getAttribute('data-target');
+                    const input = document.getElementById(targetId);
+                    const icon = this.querySelector('i');
+                    
+                    if (input.type === 'password') {
+                        input.type = 'text';
+                        icon.classList.remove('fa-eye');
+                        icon.classList.add('fa-eye-slash');
+                    } else {
+                        input.type = 'password';
+                        icon.classList.remove('fa-eye-slash');
+                        icon.classList.add('fa-eye');
+                    }
+                });
+            });
+            
+            // Form validation
+            const form = document.getElementById('loginForm');
+            form.addEventListener('submit', function(e) {
+                const email = document.getElementById('email').value.trim();
+                const password = document.getElementById('password').value.trim();
+                
+                if (!email || !password) {
+                    e.preventDefault();
+                    alert('Please fill in all fields.');
+                    return false;
+                }
+            });
+        });
+    </script>
 </body>
 </html>
